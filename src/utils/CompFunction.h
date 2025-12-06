@@ -115,10 +115,14 @@ public:
     int conj() const { return func_ptr->data.conj; }           // soft conjugate
     int isreal() const { return func_ptr->data.isreal; }       // T=double
     int iscomplex() const { return func_ptr->data.iscomplex; } // T=DoubleComplex
-    void defreal() { func_ptr->data.isreal = 1; }              // define as real
-    void defcomplex() { func_ptr->data.iscomplex = 1; }        // define as complex
+    void defreal() { func_ptr->data.isreal = 1;                // define as real
+                     func_ptr->data.iscomplex = 0;}
+    void defcomplex() { func_ptr->data.isreal = 0;             // define as complex
+                        func_ptr->data.iscomplex = 1;}
     int share() const { return func_ptr->data.shared; }
     int *Nchunks() const { return func_ptr->data.Nchunks; } // number of chunks of each component tree
+    ComplexDouble getFac() const { return func_ptr->data.c1[0]; } // returns the overall multiplicative factor
+    void setFac(ComplexDouble fac) { func_ptr->data.c1[0] = fac; } // sets the overall multiplicative factor
 
     CompFunction paramCopy(bool alloc = false) const;
     ComplexDouble integrate() const;
@@ -132,7 +136,7 @@ public:
     const int getRank() const { return func_ptr->rank; };
     void add(ComplexDouble c, CompFunction<D> inp);
 
-    int crop(double prec);
+    int crop(double prec, bool absPrec = true);
     void rescale(ComplexDouble c);
     void free();
     int getSizeNodes() const;
@@ -158,6 +162,7 @@ public:
     std::shared_ptr<mrcpp::TreePtr<D>> func_ptr;
 };
 
+template <int D> void CopyToComplex(CompFunction<D> &out, const CompFunction<D> &inp);
 template <int D> void deep_copy(CompFunction<D> *out, const CompFunction<D> &inp);
 template <int D> void deep_copy(CompFunction<D> &out, const CompFunction<D> &inp);
 template <int D> void add(CompFunction<D> &out, ComplexDouble a, CompFunction<D> inp_a, ComplexDouble b, CompFunction<D> inp_b, double prec, bool conjugate = false);

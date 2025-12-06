@@ -336,7 +336,6 @@ template <int D> const FunctionTree<D, ComplexDouble> &CompFunction<D>::complex(
 /* for backwards compatibility */
 template <int D> void CompFunction<D>::setReal(FunctionTree<D, double> *tree, int i) {
     func_ptr->isreal = 1;
-    // if (CompD[i] != nullptr) delete CompD[i];
     CompD[i] = tree;
     if (tree != nullptr) {
         func_ptr->Ncomp = std::max(Ncomp(), i + 1);
@@ -347,7 +346,6 @@ template <int D> void CompFunction<D>::setReal(FunctionTree<D, double> *tree, in
 
 template <int D> void CompFunction<D>::setCplx(FunctionTree<D, ComplexDouble> *tree, int i) {
     func_ptr->iscomplex = 1;
-    // if (CompC[i] != nullptr) delete CompC[i];
     CompC[i] = tree;
     if (tree != nullptr) {
         func_ptr->Ncomp = std::max(Ncomp(), i + 1);
@@ -362,36 +360,91 @@ template <int D> void CompFunction<D>::setCplx(FunctionTree<D, ComplexDouble> *t
  *
  */
 template <int D> void CompFunction<D>::add(ComplexDouble c, CompFunction<D> inp) {
-
-    if (Ncomp() < inp.Ncomp()) {
+    if (inp.getSquareNorm() < MachineZero) {
+        // nothing to add
+    } else if(this->getSquareNorm() < MachineZero) {
+        //copy
         func_ptr->data = inp.func_ptr->data;
         alloc(inp.Ncomp(), true);
-    }
-
-    for (int i = 0; i < inp.Ncomp(); i++) {
-        if (inp.isreal() and c.imag() < MachineZero) {
-            CompD[i]->add_inplace(c.real(), *inp.CompD[i]);
-        } else {
-            if (this->isreal()) {
+        for (int i = 0; i < inp.Ncomp(); i++) {
+            if(inp.isreal()) CompD[i]->add_inplace(c.real(), *inp.CompD[i]);
+            if(inp.iscomplex()) CompC[i]->add_inplace(c, *inp.CompC[i]);
+        }
+    } else {
+        // we must check if the result is real or complex
+        if (inp.isreal() and this->isreal() and c.imag() < MachineZero) {
+            if ((std::norm(func_ptr->data.c1[0]-inp.func_ptr->data.c1[0]) < MachineZero) and
+                c.imag() < MachineZero){
+                // real (possibly with complex c1)
+                for (int i = 0; i < inp.Ncomp(); i++) {
+                    CompD[i]->add_inplace(c.real(), *inp.CompD[i]);
+                }
+            }else if (func_ptr->data.c1[0].imag() > MachineZero or inp.func_ptr->data.c1[0].imag()  > MachineZero){
+                MSG_ABORT("Not implemented");
+            } else {
+                if(std::abs(1.0 - func_ptr->data.c1[0].real()) > MachineZero){
+                    rescale(func_ptr->data.c1[0].real());
+                    for (int i = 1; i < Ncomp(); i++) {
+                        if (std::norm(func_ptr->data.c1[0]-func_ptr->data.c1[i]) > MachineZero)
+                            MSG_ABORT("different scaling not implemented");
+                        func_ptr->data.c1[i] = {1.0, 0.0};
+                    }
+                    func_ptr->data.c1[0] = {1.0, 0.0};
+                }
+                for (int i = 0; i < inp.Ncomp(); i++) {
+                    CompD[i]->add_inplace(c.real()*inp.func_ptr->data.c1[i].real(), *inp.CompD[i]);
+                }
+            }
+        } else if (inp.isreal() and this->isreal() and c.imag() > MachineZero) {
+            MSG_ABORT("Not implemented");
+        } else if( this->iscomplex() and inp.iscomplex()) {
+            if (std::norm(1.0 - func_ptr->data.c1[0]) > MachineZero) {
+                rescale(func_ptr->data.c1[0]);
+                for (int i = 1; i < Ncomp(); i++) {
+                    if (std::norm(func_ptr->data.c1[0]-func_ptr->data.c1[i]) > MachineZero)
+                        MSG_ABORT("different scaling not implemented");
+                    func_ptr->data.c1[i] = {1.0, 0.0};
+                }
+                func_ptr->data.c1[0] = {1.0, 0.0};
+            }
+            for (int i = 0; i < inp.Ncomp(); i++) {
+                CompC[i]->add_inplace(c*inp.func_ptr->data.c1[i], *inp.CompC[i]);
+            }
+        } else if( this->isreal()) {
+            // we set as complex
+            for (int i = 0; i < Ncomp(); i++) {
                 CompD[i]->CopyTreeToComplex(CompC[i]);
                 delete CompD[i];
                 CompD[i] = nullptr;
-                func_ptr->iscomplex = true;
-                func_ptr->isreal = false;
             }
-            CompC[i]->add_inplace(c, *inp.CompC[i]);
+            func_ptr->iscomplex = 1;
+            func_ptr->isreal = 0;
+            if (std::norm(1.0-func_ptr->data.c1[0]) > MachineZero) {
+                rescale(func_ptr->data.c1[0]);
+                for (int i = 1; i < Ncomp(); i++) {
+                    if (std::norm(func_ptr->data.c1[0]-func_ptr->data.c1[i]) > MachineZero)
+                        MSG_ABORT("different scaling not implemented");
+                    func_ptr->data.c1[i] = {1.0, 0.0};
+                }
+                func_ptr->data.c1[0] = {1.0, 0.0};
+            }
+            for (int i = 0; i < inp.Ncomp(); i++) {
+                CompC[i]->add_inplace(c*inp.func_ptr->data.c1[i], *inp.CompC[i]);
+            }
+        } else {
+            MSG_ABORT("Not implemented");
         }
     }
 }
 
-template <int D> int CompFunction<D>::crop(double prec) {
+template <int D> int CompFunction<D>::crop(double prec, bool absPrec) {
     if (prec < 0.0) return 0;
     int nChunksremoved = 0;
     for (int i = 0; i < Ncomp(); i++) {
         if (isreal()) {
-            nChunksremoved += CompD[i]->crop(prec, 1.0, false);
+            nChunksremoved += CompD[i]->crop(prec, 1.0, absPrec);
         } else {
-            nChunksremoved += CompC[i]->crop(prec, 1.0, false);
+            nChunksremoved += CompC[i]->crop(prec, 1.0, absPrec);
         }
     }
     return nChunksremoved;
@@ -427,6 +480,26 @@ template class MultiResolutionAnalysis<3>;
 template class CompFunction<1>;
 template class CompFunction<2>;
 template class CompFunction<3>;
+
+/** @brief Deep copy that changes type from real to complex
+ *
+ * Deep copy: makes an exact copy with type complex from a real input
+ */
+template <int D> void CopyToComplex(CompFunction<D> &out, const CompFunction<D> &inp) {
+    out.func_ptr->data = inp.func_ptr->data;
+    out.defcomplex();
+    out.func_ptr->data.isreal = 0;
+    out.alloc(inp.Ncomp());
+    if (inp.getNNodes() == 0) return;
+    for (int i = 0; i < inp.Ncomp(); i++) {
+        if (inp.isreal()) {
+            inp.CompD[i]->CopyTreeToComplex(out.CompC[i]);
+        } else {
+            inp.CompC[i]->deep_copy(out.CompC[i]);
+        }
+    }
+}
+
 
 /** @brief Deep copy
  *
@@ -560,6 +633,7 @@ template <int D> void make_density(CompFunction<D> &out, CompFunction<D> inp, do
         for (int i = 0; i < out.Ncomp(); i++) {
             out.CompD[i] = out.CompC[i]->Real();
             delete out.CompC[i];
+            out.CompC[i] = nullptr;
         }
         out.func_ptr->isreal = 1;
         out.func_ptr->iscomplex = 0;
@@ -629,6 +703,8 @@ template <int D> void multiply(double prec, CompFunction<D> &out, double coef, C
                     out.func_ptr->isreal = 0;
                     delete out.CompD[comp];
                     delete out.CompC[comp];
+                    out.CompD[comp] = nullptr;
+                    out.CompC[comp] = nullptr;
                     if (!out_allocated) out.alloc(out.Ncomp());
                     build_grid(*out.CompC[comp], *inp_a.CompC[comp]);
                     build_grid(*out.CompC[comp], *inp_b.CompC[comp]);
@@ -860,7 +936,10 @@ void rotate_cplx(CompFunctionVector &Phi, const ComplexMatrix &U, CompFunctionVe
     int N = Phi.size();
     int M = Psi.size();
     for (int i = 0; i < M; i++) {
-        for (int j = 0; j < 4; j++) delete Psi[i].CompD[j];
+        for (int j = 0; j < 4; j++) {
+            delete Psi[i].CompD[j];
+            Psi[i].CompD[j] = nullptr;
+        }
         Psi[i].func_ptr->isreal = 0;
         Psi[i].func_ptr->iscomplex = 1;
     }
@@ -1963,7 +2042,7 @@ ComplexMatrix calc_overlap_matrix_cplx(CompFunctionVector &BraKet) {
                             if (BraKet[orbVec[i]].func_ptr->data.n1[0] != BraKet[orbVec[j]].func_ptr->data.n1[0] and BraKet[orbVec[i]].func_ptr->data.n1[0] != 0 and
                                 BraKet[orbVec[j]].func_ptr->data.n1[0] != 0)
                                 continue;
-                            S_omp(orbVec[i], orbVec[j]) += S_temp(i, j);
+                            S(orbVec[i], orbVec[j]) += S_temp(i, j);
                         }
                     }
                 }
@@ -2644,6 +2723,7 @@ template void multiply(CompFunction<3> &out, FunctionTree<3, double> &inp_a, Rep
 template void multiply(CompFunction<3> &out, FunctionTree<3, ComplexDouble> &inp_a, RepresentableFunction<3, ComplexDouble> &f, double prec, int nrefine = 0, bool conjugate);
 template void multiply(CompFunction<3> &out, CompFunction<3> &inp_a, RepresentableFunction<3, double> &f, double prec, int nrefine = 0, bool conjugate);
 template void multiply(CompFunction<3> &out, CompFunction<3> &inp_a, RepresentableFunction<3, ComplexDouble> &f, double prec, int nrefine = 0, bool conjugate);
+template void CopyToComplex(CompFunction<3> &out, const CompFunction<3> &inp);
 template void deep_copy(CompFunction<3> *out, const CompFunction<3> &inp);
 template void deep_copy(CompFunction<3> &out, const CompFunction<3> &inp);
 template void add(CompFunction<3> &out, ComplexDouble a, CompFunction<3> inp_a, ComplexDouble b, CompFunction<3> inp_b, double prec, bool conjugate);

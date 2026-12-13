@@ -46,7 +46,17 @@ public:
         this->onUnitcell = excUnit;
     }
 
+    /** PROTOTYPE: sparse hierarchical sum factorization over the operator band (lines/planes),
+     * with up to termBatch operator terms of equal bandwidth batched in the x-stage GEMM.
+     * Can also be enabled by the environment variables MRCPP_BAND_SUM=1 and MRCPP_TERM_BATCH=<n>. */
+    void setBandSumApply(bool v) { this->useBandSum = v; }
+    bool getBandSumApply() const { return this->useBandSum; }
+    void setTermBatch(int n) { this->termBatch = (n < 1) ? 1 : n; }
+    int getTermBatch() const { return this->termBatch; }
+
 private:
+    bool useBandSum{false};
+    int termBatch{32};
     int maxDepth;
     double prec;
     bool manipulateOperator{false};
@@ -89,6 +99,9 @@ private:
     void applyOperComp(OperatorState<D, T> &os);
     void applyOperator(int i, OperatorState<D, T> &os);
     void tensorApplyOperComp(OperatorState<D, T> &os);
+
+    // PROTOTYPE band sum factorization; returns false if not applicable (caller falls back)
+    bool applyBandSum(OperatorState<D, T> &os, int excl_depth, MWNodeVector<D, T> &fBand, std::vector<NodeIndex<D>> &idx_band);
 
     void touchParentNodes(MWTree<D, T> &tree) const;
 };
